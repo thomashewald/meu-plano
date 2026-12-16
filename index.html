@@ -21,6 +21,8 @@ p{margin:0}.m{color:var(--mut);font-size:15px}
 label{display:grid;gap:4px;font-weight:600;font-size:15px}
 input{font:inherit;color:inherit;border:1.5px solid var(--bd);background:var(--bg);border-radius:12px;padding:10px 12px;min-height:50px;width:100%}
 button{font:inherit;cursor:pointer;min-height:54px;border-radius:12px;border:0;background:var(--beet2);color:var(--bg);font-weight:800;font-size:16px;width:100%}
+.g{background:#fff;color:#1f1f1f;border:1.5px solid var(--bd);display:flex;align-items:center;justify-content:center;gap:10px}
+.ou{text-align:center;color:var(--mut);font-size:14px}
 button.l{background:none;color:var(--beet2);border:1.5px solid var(--bd);font-weight:600}
 :focus-visible{outline:3px solid #f08a24;outline-offset:2px}
 .err{color:var(--warn);font-weight:600;font-size:15px;min-height:1.4em}
@@ -33,7 +35,9 @@ button.l{background:none;color:var(--beet2);border:1.5px solid var(--bd);font-we
   <p class="m" id="aviso-carga">Abrindo…</p>
   <form id="form" hidden autocomplete="on">
     <div style="display:grid;gap:14px">
-      <p class="m">Entre com o e-mail e a senha da sua conta.</p>
+      <p class="m">Entre com a sua conta.</p>
+      <button type="button" class="g" id="google"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Entrar com Google</button>
+      <p class="ou">ou com e-mail e senha</p>
       <label>E-mail<input type="email" id="email" autocomplete="username" inputmode="email" required></label>
       <label>Senha<input type="password" id="senha" autocomplete="current-password" required></label>
       <p class="err" id="erro" role="alert"></p>
@@ -258,7 +262,13 @@ $('form').addEventListener('submit', async e => {
   try {
     salvarSessao(await auth('token?grant_type=password', { email, password: senha }));
     $('senha').value = '';
-    // outra pessoa no mesmo celular: não misturar registros
+    await aposEntrar();
+  } catch (x) {
+    $('erro').textContent = x.status === 400 ? 'E-mail ou senha incorretos.' : x.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : 'Sem conexão. Tente de novo.';
+  } finally { $('entrar').disabled = false }
+});
+// outra pessoa no mesmo celular: não misturar registros
+async function aposEntrar() {
     const dono = ler('pa-dono');
     if (dono && dono !== sessao.user.id) {
       try { localStorage.removeItem('meu-plano-dados') } catch (x) {}
@@ -267,12 +277,27 @@ $('form').addEventListener('submit', async e => {
     }
     gravar('pa-dono', sessao.user.id);
     iniciar();
-  } catch (x) {
-    $('erro').textContent = x.status === 400 ? 'E-mail ou senha incorretos.' : x.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : 'Sem conexão. Tente de novo.';
-  } finally { $('entrar').disabled = false }
-});
+}
+/* ===== entrar com Google (o Supabase devolve o login no endereço, depois do #) ===== */
+const VOLTA = location.origin + location.pathname.replace(/index\.html$/, '');
+$('google').onclick = () => { $('google').disabled = true; location.href = SB + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(VOLTA) };
+async function voltaDoGoogle() {
+  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  if (!h.has('access_token') && !h.has('error') && !q.has('error')) return false;
+  history.replaceState(null, '', VOLTA);   // tira o login do endereço
+  const tok = h.get('access_token');
+  const falhou = m => { mostrar('form'); $('erro').textContent = m; return true };
+  if (!tok) return falhou('Não foi possível entrar com o Google. Tente de novo.');
+  try {
+    const r = await fetch(SB + '/auth/v1/user', { headers: { apikey: CHAVE, Authorization: 'Bearer ' + tok } });
+    if (!r.ok) return falhou('Não foi possível entrar com o Google. Tente de novo.');
+    salvarSessao({ access_token: tok, refresh_token: h.get('refresh_token'), expires_in: +h.get('expires_in') || 3600, user: await r.json() });
+  } catch (e) { return falhou('Sem conexão. Tente de novo.') }
+  await aposEntrar();
+  return true;
+}
 $('sair-sem').onclick = sair;
-iniciar();
+voltaDoGoogle().then(v => { if (!v) iniciar() });
 })();
 </script>
 </body>
