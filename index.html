@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meu plano</title>
+<meta name="theme-color" content="#8a1c47">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<style id="estilo-entrada">
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17110f);--ink:light-dark(#22161a,#f5ece8);--mut:light-dark(#6d5a60,#b9a7a2);--bd:light-dark(#9c857d,#7d6862);--beet:#8a1c47;--beet2:light-dark(#8a1c47,#e0588c);--warn:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:light-dark(#efe4df,#0c0807);color:var(--ink);font:16px/1.45 system-ui,sans-serif;display:flex;align-items:center;justify-content:center}
+.caixa{width:100%;max-width:400px;min-height:100%;background:var(--bg);padding:28px 20px;display:grid;gap:14px;align-content:start}
+@media(min-width:440px){.caixa{min-height:0;border-radius:24px;box-shadow:0 10px 40px rgba(0,0,0,.18)}}
+h1{margin:12px 0 0;font-size:28px;color:var(--beet2)}
+p{margin:0}.m{color:var(--mut);font-size:15px}
+label{display:grid;gap:4px;font-weight:600;font-size:15px}
+input{font:inherit;color:inherit;border:1.5px solid var(--bd);background:var(--bg);border-radius:12px;padding:10px 12px;min-height:50px;width:100%}
+button{font:inherit;cursor:pointer;min-height:54px;border-radius:12px;border:0;background:var(--beet2);color:var(--bg);font-weight:800;font-size:16px;width:100%}
+button.l{background:none;color:var(--beet2);border:1.5px solid var(--bd);font-weight:600}
+:focus-visible{outline:3px solid #f08a24;outline-offset:2px}
+.err{color:var(--warn);font-weight:600;font-size:15px;min-height:1.4em}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="caixa" id="entrada">
+  <h1>Meu plano</h1>
+  <p class="m" id="aviso-carga">Abrindo…</p>
+  <form id="form" hidden autocomplete="on">
+    <div style="display:grid;gap:14px">
+      <p class="m">Entre com o e-mail e a senha da sua conta.</p>
+      <label>E-mail<input type="email" id="email" autocomplete="username" inputmode="email" required></label>
+      <label>Senha<input type="password" id="senha" autocomplete="current-password" required></label>
+      <p class="err" id="erro" role="alert"></p>
+      <button type="submit" id="entrar">Entrar</button>
+      <p class="m">A conta é criada pelo administrador do app. Esqueceu a senha? Peça a ele para trocar.</p>
+    </div>
+  </form>
+  <div id="sem-acesso" hidden style="display:grid;gap:14px">
+    <p>Esta conta ainda não tem acesso a este plano.</p>
+    <button class="l" id="sair-sem">Sair e entrar com outra conta</button>
+  </div>
+</main>
+<script>
+(() => {
+const SB = 'https://bojgskikozjapsdrvbhi.supabase.co';
+const CHAVE = 'sb_publishable_ajfUZG25uU__v1ZY7c9m3w_TWr-s7PZ';
+const KS = 'pa-sessao', KA = 'pa-app', KV = 'pa-avisos';
+const $ = id => document.getElementById(id);
+const ler = k => { try { return JSON.parse(localStorage.getItem(k)) } catch (e) { return null } };
+const gravar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
+
+/* ===== instalar ===== */
+let pedidoInstalar = null;
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ===== sessão ===== */
+let sessao = ler(KS), renovando = null;
+class ErroSessao extends Error {}
+function salvarSessao(j) {
+  sessao = { access_token: j.access_token, refresh_token: j.refresh_token, expira: Date.now() + (j.expires_in || 3600) * 1000, user: { id: j.user.id, email: j.user.email } };
+  gravar(KS, sessao);
+}
+async function auth(caminho, corpo) {
+  const r = await fetch(SB + '/auth/v1/' + caminho, { method: 'POST', headers: { apikey: CHAVE, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.msg || j.message || 'erro'); e.status = r.status; e.code = j.error_code || j.error; throw e }
+  return j;
+}
+function renovar() {
+  if (!renovando) renovando = auth('token?grant_type=refresh_token', { refresh_token: sessao.refresh_token })
+    .then(salvarSessao)
+    .catch(e => { if (e.status === 400 || e.status === 401) { gravar(KS, null); sessao = null; throw new ErroSessao('sessão') } throw e })
+    .finally(() => { renovando = null });
+  return renovando;
+}
+async function api(caminho, op = {}, tentou) {
+  if (!sessao) throw new ErroSessao('sem sessão');
+  if (Date.now() > sessao.expira - 60000) await renovar();
+  const r = await fetch(SB + caminho, { ...op, headers: { apikey: CHAVE, Authorization: 'Bearer ' + sessao.access_token, 'Content-Type': 'application/json', ...(op.headers || {}) } });
+  if (r.status === 401 && !tentou) { await renovar(); return api(caminho, op, true) }
+  if (!r.ok) { const t = await r.text().catch(() => ''); const e = new Error('HTTP ' + r.status + ' ' + t.slice(0, 200)); e.status = r.status; throw e }
+  return r;
+}
+const json = async r => (r.status === 204 ? null : r.json());
+
+/* ===== banco no mesmo formato que o app já usa (doc/collection) ===== */
+const uid = () => sessao.user.id;
+const upsert = (tabela, conflito, corpo) => api('/rest/v1/' + tabela + '?on_conflict=' + conflito, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(corpo) });
+const db = Object.freeze({
+  doc(p) {
+    const [col, id] = p.split('/');
+    const meta = col === 'app';
+    return {
+      async get() {
+        const x = await json(await api('/rest/v1/app_meta?select=j,ts'));
+        return { exists: !!x.length, data: () => x[0], metadata: { fromCache: false } };
+      },
+      async set(o) {
+        if (meta) return upsert('app_meta', 'usuario_id', { usuario_id: uid(), j: o.j, ts: o.ts });
+        let e = {};
+        try { e = window.__estadoDia ? window.__estadoDia(id) : {} } catch (x) {}
+        return upsert('dias', 'usuario_id,data', { usuario_id: uid(), data: id, j: o.j, ts: o.ts, feitos: e.feitos || [], momentos: e.momentos || null });
+      },
+      async delete() {
+        return meta ? api('/rest/v1/app_meta?usuario_id=eq.' + uid(), { method: 'DELETE' })
+                    : api('/rest/v1/dias?data=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+      }
+    };
+  },
+  collection(nome) {
+    if (nome !== 'dias') throw new Error('coleção');
+    return {
+      async get() {
+        const docs = [];
+        for (let de = 0; ; de += 1000) {
+          const x = await json(await api('/rest/v1/dias?select=data,j,ts&order=data', { headers: { 'Range-Unit': 'items', Range: de + '-' + (de + 999) } }));
+          x.forEach(l => docs.push({ id: l.data, data: () => ({ j: l.j, ts: l.ts }) }));
+          if (x.length < 1000) break;
+        }
+        return { docs, metadata: { fromCache: false } };
+      }
+    };
+  }
+});
+
+/* ===== avisos ===== */
+const b64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); const b = atob(s + '='.repeat((4 - s.length % 4) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)) };
+const temPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const avisos = {
+  estado() {
+    if (!temPush()) return 'indisponivel';
+    if (Notification.permission === 'denied') return 'bloqueado';
+    return Notification.permission === 'granted' && ler(KV) === 'ligado' ? 'ligado' : 'desligado';
+  },
+  async ligar() {
+    if (!temPush()) return 'indisponivel';
+    const p = await Notification.requestPermission();
+    if (p !== 'granted') return p === 'denied' ? 'bloqueado' : 'desligado';
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const k = await json(await api('/rest/v1/rpc/chave_avisos', { method: 'POST', body: '{}' }));
+      if (!k) throw new Error('sem chave');
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(k) });
+    }
+    const j = sub.toJSON();
+    await upsert('aparelhos', 'endpoint', { usuario_id: uid(), endpoint: j.endpoint, sub: j });
+    gravar(KV, 'ligado');
+    return 'ligado';
+  },
+  async desligar() {
+    const reg = temPush() && await navigator.serviceWorker.ready;
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) {
+      await api('/rest/v1/aparelhos?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' });
+      await sub.unsubscribe();
+    }
+    gravar(KV, null);
+  },
+  async teste() {
+    await api('/functions/v1/avisos', { method: 'POST', body: JSON.stringify({ acao: 'teste' }) });
+  },
+  // Confere ao abrir: o Chrome às vezes troca o endereço do aviso
+  async conferir() {
+    if (avisos.estado() !== 'ligado') return;
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (!sub) return avisos.ligar();
+    const j = sub.toJSON();
+    await upsert('aparelhos', 'endpoint', { usuario_id: uid(), endpoint: j.endpoint, sub: j });
+  }
+};
+
+/* ===== o que o app pode pedir ao site ===== */
+async function sair() {
+  try { if (avisos.estado() === 'ligado') await avisos.desligar() } catch (e) {}
+  try { if (sessao) await fetch(SB + '/auth/v1/logout', { method: 'POST', headers: { apikey: CHAVE, Authorization: 'Bearer ' + sessao.access_token } }) } catch (e) {}
+  gravar(KS, null); gravar(KA, null); gravar(KV, null);
+  location.reload();
+}
+window.__pwa = Object.freeze({
+  podeInstalar: () => !!pedidoInstalar && !instalado(),
+  instalar: async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); try { await pedidoInstalar.userChoice } catch (e) {} pedidoInstalar = null },
+  adiarInstalar: () => { pedidoInstalar = null },
+  email: () => sessao && sessao.user.email,
+  senha: async nova => {
+    await api('/auth/v1/user', { method: 'PUT', body: JSON.stringify({ password: nova }) }).catch(e => {
+      if (e.status === 422) throw new Error('Essa senha não foi aceita. Use outra, com pelo menos 8 caracteres.');
+      throw new Error('Não foi possível trocar. Tente com internet.');
+    });
+  },
+  sair,
+  avisos: Object.freeze({ estado: avisos.estado, ligar: avisos.ligar, desligar: avisos.desligar, teste: avisos.teste })
+});
+window.claude = Object.freeze({ use: async nome => (nome === 'db' && sessao ? db : null) });
+
+/* ===== carregar o app ===== */
+let rodando = false;
+function rodar(c) {
+  rodando = true;
+  document.title = 'Meu plano';
+  $('estilo-entrada').remove();
+  const st = document.createElement('style'); st.textContent = c.css; document.head.appendChild(st);
+  document.body.innerHTML = c.html;
+  const s = document.createElement('script'); s.textContent = c.js; document.body.appendChild(s);
+  avisos.conferir().catch(() => {});
+}
+function mostrar(qual) {
+  $('aviso-carga').hidden = qual !== 'carga';
+  $('form').hidden = qual !== 'form';
+  $('sem-acesso').hidden = qual !== 'sem';
+  if (qual === 'form') setTimeout(() => $('email').focus(), 50);
+}
+async function buscarApp() {
+  const x = await json(await api('/rest/v1/conteudo?chave=eq.app&select=texto,versao'));
+  if (!x.length) return null;
+  const c = JSON.parse(x[0].texto); c.n = x[0].versao;
+  return c;
+}
+async function iniciar() {
+  if (!sessao) return mostrar('form');
+  const guardado = ler(KA);
+  if (guardado && guardado.js) {
+    rodar(guardado);
+    // versão nova fica guardada e entra na próxima abertura
+    buscarApp().then(c => { if (c && c.n !== guardado.n) gravar(KA, c); if (!c) sair() }).catch(e => { if (e instanceof ErroSessao) location.reload() });
+    return;
+  }
+  $('aviso-carga').textContent = 'Carregando seu plano…'; mostrar('carga');
+  try {
+    const c = await buscarApp();
+    if (!c) return mostrar('sem');
+    gravar(KA, c); rodar(c);
+  } catch (e) {
+    if (e instanceof ErroSessao) return mostrar('form');
+    $('aviso-carga').textContent = 'Sem conexão. Na primeira vez, o app precisa de internet para abrir.';
+    mostrar('carga');
+    addEventListener('online', () => location.reload(), { once: true });
+  }
+}
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = $('email').value.trim(), senha = $('senha').value;
+  if (!email || !senha) { $('erro').textContent = 'Preencha e-mail e senha.'; return }
+  $('entrar').disabled = true; $('erro').textContent = '';
+  try {
+    salvarSessao(await auth('token?grant_type=password', { email, password: senha }));
+    $('senha').value = '';
+    // outra pessoa no mesmo celular: não misturar registros
+    const dono = ler('pa-dono');
+    if (dono && dono !== sessao.user.id) { try { localStorage.removeItem('meu-plano-dados') } catch (x) {} gravar(KA, null); gravar(KV, null) }
+    gravar('pa-dono', sessao.user.id);
+    iniciar();
+  } catch (x) {
+    $('erro').textContent = x.status === 400 ? 'E-mail ou senha incorretos.' : x.status === 429 ? 'Muitas tentativas. Espere alguns minutos.' : 'Sem conexão. Tente de novo.';
+  } finally { $('entrar').disabled = false }
+});
+$('sair-sem').onclick = sair;
+iniciar();
+})();
+</script>
+</body>
+</html>
