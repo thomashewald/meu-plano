@@ -58,7 +58,7 @@ const gravar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localS
 /* ===== instalar ===== */
 let pedidoInstalar = null;
 const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; dispatchEvent(new Event('pa-instalavel')) });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ===== sessão ===== */
@@ -75,6 +75,9 @@ async function auth(caminho, corpo) {
   return j;
 }
 function renovar() {
+  // outra janela (app instalado e aba do Chrome) pode já ter renovado: usar a dela
+  const g = ler(KS);
+  if (g && sessao && g.refresh_token !== sessao.refresh_token) { sessao = g; if (g.expira - 60000 > Date.now()) return Promise.resolve() }
   if (!renovando) renovando = auth('token?grant_type=refresh_token', { refresh_token: sessao.refresh_token })
     .then(salvarSessao)
     .catch(e => { if (e.status === 400 || e.status === 401) { gravar(KS, null); sessao = null; throw new ErroSessao('sessão') } throw e })
@@ -146,6 +149,8 @@ const avisos = {
     if (p !== 'granted') return p === 'denied' ? 'bloqueado' : 'desligado';
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
+    // assinatura que sobrou de outra conta neste celular: trocar por uma nova
+    if (sub && ler(KV) !== 'ligado') { try { await sub.unsubscribe() } catch (e) {} sub = null }
     if (!sub) {
       const k = await json(await api('/rest/v1/rpc/chave_avisos', { method: 'POST', body: '{}' }));
       if (!k) throw new Error('sem chave');
@@ -160,8 +165,8 @@ const avisos = {
     const reg = temPush() && await navigator.serviceWorker.ready;
     const sub = reg && await reg.pushManager.getSubscription();
     if (sub) {
-      await api('/rest/v1/aparelhos?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' });
-      await sub.unsubscribe();
+      try { await api('/rest/v1/aparelhos?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' }) }
+      finally { await sub.unsubscribe().catch(() => {}) }
     }
     gravar(KV, null);
   },
@@ -255,7 +260,11 @@ $('form').addEventListener('submit', async e => {
     $('senha').value = '';
     // outra pessoa no mesmo celular: não misturar registros
     const dono = ler('pa-dono');
-    if (dono && dono !== sessao.user.id) { try { localStorage.removeItem('meu-plano-dados') } catch (x) {} gravar(KA, null); gravar(KV, null) }
+    if (dono && dono !== sessao.user.id) {
+      try { localStorage.removeItem('meu-plano-dados') } catch (x) {}
+      gravar(KA, null); gravar(KV, null);
+      try { const reg = temPush() && await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 2000))]), s = reg && await reg.pushManager.getSubscription(); if (s) await s.unsubscribe() } catch (x) {}
+    }
     gravar('pa-dono', sessao.user.id);
     iniciar();
   } catch (x) {

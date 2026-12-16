@@ -1,12 +1,12 @@
 // Service worker do "Meu plano": abre sem internet e mostra os avisos.
-const CACHE = 'meu-plano-v1';
+const CACHE = 'meu-plano-v2';
 const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './icone-192.png', './icone-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('meu-plano-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Só os arquivos deste site. Banco e login nunca passam pelo cache.
 self.addEventListener('fetch', e => {
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || u.origin !== location.origin) return;
   if (r.mode === 'navigate') {
     e.respondWith(fetch(r).then(resp => {
-      const copia = resp.clone(); caches.open(CACHE).then(c => c.put('./index.html', copia)); return resp;
+      if (resp.ok && new URL(r.url).pathname.replace(/index\.html$/, '') === new URL('./', self.registration.scope).pathname) { const copia = resp.clone(); caches.open(CACHE).then(c => c.put('./index.html', copia)) } return resp;
     }).catch(() => caches.match('./index.html')));
     return;
   }
@@ -36,7 +36,7 @@ self.addEventListener('push', e => {
   let t = null;
   try { t = e.data && e.data.text() } catch (x) {}
   e.waitUntil(self.registration.showNotification('Meu plano', {
-    body: t || texto(), icon: 'icone-192.png', badge: 'icone-192.png', tag: 'meu-plano', renotify: true,
+    body: t || texto(), icon: 'icone-192.png', tag: 'meu-plano', renotify: true,
   }));
 });
 self.addEventListener('notificationclick', e => {
