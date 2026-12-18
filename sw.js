@@ -24,7 +24,7 @@ self.addEventListener('fetch', e => {
 // O aviso chega sem conteúdo. O texto sai do horário de Fortaleza, sem nome de remédio.
 const MOMENTOS = [
   [420, 'Bom dia! Hora do jejum'], [450, 'Hora do café da manhã'], [720, 'Hora do almoço'],
-  [900, 'Item da tarde'], [1080, 'Hora do jantar'], [1320, 'Antes de dormir'],
+  [900, 'Item da tarde'], [1080, 'Hora do jantar'], [1230, 'Antes de dormir'],
 ];
 function texto() {
   const p = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
