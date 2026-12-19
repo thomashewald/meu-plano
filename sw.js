@@ -29,7 +29,7 @@ const MOMENTOS = [
 function texto() {
   const p = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
   const m = +p.find(x => x.type === 'hour').value * 60 + +p.find(x => x.type === 'minute').value;
-  const achado = MOMENTOS.find(([h]) => m >= h && m < h + 40);
+  const achado = [...MOMENTOS].reverse().find(([h]) => m >= h && m < h + 40);
   return achado ? achado[1] : 'Abra o app para ver o que falta registrar';
 }
 self.addEventListener('push', e => {
